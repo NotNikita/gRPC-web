@@ -1,0 +1,32 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      - COINGECKO_API_KEY=${COINGECKO_API_KEY:-}
+    ports:
+      - "50051:50051"
+
+  envoy:
+    image: envoyproxy/envoy:v1.33-latest
+    depends_on:
+      - backend
+    volumes:
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "-l", "info"]
+    ports:
+      - "8080:8080"
+      - "9901:9901"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    depends_on:
+      - backend
+      - envoy
+    environment:
+      - GRPC_SERVER_ADDR=backend:50051
+      - NEXT_PUBLIC_GRPC_WEB_ENDPOINT=http://localhost:8080
+    ports:
+      - "3000:3000"

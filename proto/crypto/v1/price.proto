@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package crypto.v1;
+
+option go_package = "grpcweb-demo/gen/crypto/v1;cryptov1";
+
+service CryptoMarketService {
+  rpc GetDashboardSnapshot(GetDashboardSnapshotRequest) returns (GetDashboardSnapshotResponse);
+  rpc StreamMarket(StreamMarketRequest) returns (stream MarketUpdate);
+  rpc GetTokenSummary(GetTokenSummaryRequest) returns (GetTokenSummaryResponse);
+}
+
+message GetDashboardSnapshotRequest {
+  repeated string symbols = 1;
+}
+
+message GetDashboardSnapshotResponse {
+  repeated TokenSummary tokens = 1;
+  int64 generated_at_ms = 2;
+}
+
+message StreamMarketRequest {
+  repeated string symbols = 1;
+  int32 interval_ms = 2;
+}
+
+message MarketUpdate {
+  TokenSummary token = 1;
+  int64 generated_at_ms = 2;
+}
+
+message GetTokenSummaryRequest {
+  string symbol = 1;
+}
+
+message GetTokenSummaryResponse {
+  TokenSummary token = 1;
+}
+
+message TokenSummary {
+  string symbol = 1;
+  string name = 2;
+  double price_usd = 3;
+  int64 updated_at_ms = 4;
+  string source = 5;
+  double change_1h_pct = 6;
+  double change_24h_pct = 7;
+  double change_7d_pct = 8;
+  double volume_24h_usd = 9;
+  double market_cap_usd = 10;
+}

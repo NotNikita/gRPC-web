@@ -1,0 +1,14 @@
+version: v2
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.10
+    out: backend/gen
+    opt: paths=source_relative
+  - remote: buf.build/grpc/go:v1.5.1
+    out: backend/gen
+    opt: paths=source_relative
+  - local: protoc-gen-js
+    out: frontend/src/gen
+    opt: import_style=commonjs,binary
+  - local: protoc-gen-grpc-web
+    out: frontend/src/gen
+    opt: import_style=typescript,mode=grpcwebtext

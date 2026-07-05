@@ -1,0 +1,162 @@
+:root {
+  --bg: #f4f7fb;
+  --panel: #ffffff;
+  --text: #0f1a2a;
+  --muted: #5f6f84;
+  --line: #d8e1ee;
+  --accent: #1b8a5a;
+  --error: #9c2b2b;
+}
+
+html {
+  height: 100%;
+}
+
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+body {
+  min-height: 100vh;
+  color: var(--text);
+  background:
+    radial-gradient(circle at 12% 12%, #dbedf9 0%, transparent 32%),
+    radial-gradient(circle at 90% 5%, #e8f8ef 0%, transparent 26%), var(--bg);
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+}
+
+a {
+  color: #15507d;
+  text-decoration: none;
+}
+
+.screen {
+  width: min(1080px, 94vw);
+  margin: 2rem auto;
+  display: grid;
+  gap: 1rem;
+}
+
+.titleRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.titleRow h1 {
+  font-size: clamp(1.6rem, 2.5vw, 2.4rem);
+  margin-bottom: 0.3rem;
+}
+
+.titleRow p {
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 1rem;
+  box-shadow: 0 10px 28px rgba(16, 39, 70, 0.06);
+}
+
+.panelHeader {
+  margin-bottom: 0.7rem;
+}
+
+.panelHeader h2 {
+  margin-bottom: 0.2rem;
+}
+
+.panelHeader p {
+  color: var(--muted);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.marketTable {
+  table-layout: fixed;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.7rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.sortBtn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.up {
+  color: #117a4a;
+}
+
+.down {
+  color: #b42323;
+}
+
+.errorText {
+  color: var(--error);
+  background: #fce7e7;
+  border: 1px solid #f2c7c7;
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+}
+
+.tokenGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.9rem;
+}
+
+.tokenGrid p {
+  margin-top: 0.3rem;
+}
+
+.backLink {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .screen {
+    width: 94vw;
+    margin: 1rem auto;
+  }
+
+  .titleRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
