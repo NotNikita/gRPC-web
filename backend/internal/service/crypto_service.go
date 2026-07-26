@@ -2,20 +2,21 @@ package service
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	cryptov1 "grpcweb-demo/gen/crypto/v1"
+	"grpcweb-demo/internal/config"
 	"grpcweb-demo/internal/provider"
 )
 
 type CryptoMarketService struct {
 	cryptov1.UnimplementedCryptoMarketServiceServer
 	provider provider.PriceProvider
+	stream   config.StreamConfig
 }
 
-func NewCryptoMarketService(priceProvider provider.PriceProvider) *CryptoMarketService {
-	return &CryptoMarketService{provider: priceProvider}
+func NewCryptoMarketService(priceProvider provider.PriceProvider, stream config.StreamConfig) *CryptoMarketService {
+	return &CryptoMarketService{provider: priceProvider, stream: stream}
 }
 
 func (s *CryptoMarketService) GetDashboardSnapshot(
@@ -53,17 +54,17 @@ func (s *CryptoMarketService) StreamMarket(
 	req *cryptov1.StreamMarketRequest,
 	stream cryptov1.CryptoMarketService_StreamMarketServer,
 ) error {
-	intervalMs := req.GetIntervalMs()
-	if intervalMs < 500 {
-		intervalMs = 1500
+	interval := time.Duration(req.GetIntervalMs()) * time.Millisecond
+	if interval < s.stream.MinInterval.Std() {
+		interval = s.stream.DefaultInterval.Std()
 	}
 
 	symbols := req.GetSymbols()
 	if len(symbols) == 0 {
-		symbols = []string{"BTC", "ETH", "SOL", "ADA"}
+		symbols = s.stream.DefaultSymbols
 	}
 
-	ticker := time.NewTicker(time.Duration(intervalMs) * time.Millisecond)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
@@ -84,20 +85,5 @@ func (s *CryptoMarketService) StreamMarket(
 			return nil
 		case <-ticker.C:
 		}
-	}
-}
-
-func toProtoToken(quote provider.PriceQuote) *cryptov1.TokenSummary {
-	return &cryptov1.TokenSummary{
-		Symbol:      strings.ToUpper(quote.Meta.Symbol),
-		Name:        quote.Meta.Name,
-		PriceUsd:    quote.PriceUSD,
-		UpdatedAtMs: quote.UpdatedAt.UnixMilli(),
-		Source:      quote.Source,
-		Change_1HPct:  quote.Change1hPct,
-		Change_24HPct: quote.Change24hPct,
-		Change_7DPct:  quote.Change7dPct,
-		Volume_24HUsd: quote.Volume24hUSD,
-		MarketCapUsd: quote.MarketCapUSD,
 	}
 }

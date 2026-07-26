@@ -6,12 +6,21 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"grpcweb-demo/internal/config"
+)
+
+// DataSource identifies which path served a quote.
+type DataSource string
+
+const (
+	SourceCoinGecko      DataSource = "coingecko"
+	SourceCoinGeckoCache DataSource = "coingecko-cache"
+	SourceMockFallback   DataSource = "mock-fallback"
 )
 
 type TokenMeta struct {
@@ -24,7 +33,7 @@ type PriceQuote struct {
 	Meta      TokenMeta
 	PriceUSD  float64
 	UpdatedAt time.Time
-	Source    string
+	Source    DataSource
 
 	Change1hPct  float64
 	Change24hPct float64
@@ -39,41 +48,41 @@ type PriceProvider interface {
 }
 
 type CoinGeckoProvider struct {
-	httpClient *http.Client
-	metaBySym  map[string]TokenMeta
-	apiKey     string
+	httpClient   *http.Client
+	metaBySym    map[string]TokenMeta
+	apiKey       string
+	apiKeyHeader string
+	baseURL      string
+	vsCurrency   string
 
 	mu               sync.RWMutex
 	cachedBySymbol   map[string]PriceQuote
 	nextFetchAllowed time.Time
 	minFetchInterval time.Duration
 	staleTTL         time.Duration
+	rateLimitBackoff time.Duration
 	defaultLimit     int
 }
 
-func NewCoinGeckoProvider() *CoinGeckoProvider {
-	metas := []TokenMeta{
-		{Symbol: "BTC", Name: "Bitcoin", ID: "bitcoin"},
-		{Symbol: "ETH", Name: "Ethereum", ID: "ethereum"},
-		{Symbol: "SOL", Name: "Solana", ID: "solana"},
-		{Symbol: "ADA", Name: "Cardano", ID: "cardano"},
-		{Symbol: "XRP", Name: "XRP", ID: "ripple"},
-		{Symbol: "DOGE", Name: "Dogecoin", ID: "dogecoin"},
-	}
-
-	metaBySym := make(map[string]TokenMeta, len(metas))
-	for _, meta := range metas {
-		metaBySym[meta.Symbol] = meta
+func NewCoinGeckoProvider(cfg *config.Config) *CoinGeckoProvider {
+	metaBySym := make(map[string]TokenMeta, len(cfg.Tokens))
+	for _, token := range cfg.Tokens {
+		symbol := strings.ToUpper(token.Symbol)
+		metaBySym[symbol] = TokenMeta{Symbol: symbol, Name: token.Name, ID: token.ID}
 	}
 
 	return &CoinGeckoProvider{
-		httpClient:       &http.Client{Timeout: 5 * time.Second},
+		httpClient:       &http.Client{Timeout: cfg.CoinGecko.RequestTimeout.Std()},
 		metaBySym:        metaBySym,
-		apiKey:           strings.TrimSpace(os.Getenv("COINGECKO_API_KEY")),
-		cachedBySymbol:   make(map[string]PriceQuote, len(metas)),
-		minFetchInterval: durationFromEnv("PRICE_MIN_FETCH_INTERVAL", 5*time.Second),
-		staleTTL:         durationFromEnv("PRICE_STALE_TTL", 2*time.Minute),
-		defaultLimit:     intFromEnv("PRICE_DEFAULT_LIMIT", 100),
+		apiKey:           cfg.CoinGecko.APIKey,
+		apiKeyHeader:     cfg.CoinGecko.APIKeyHeader,
+		baseURL:          cfg.CoinGecko.BaseURL,
+		vsCurrency:       cfg.CoinGecko.VsCurrency,
+		cachedBySymbol:   make(map[string]PriceQuote, len(cfg.Tokens)),
+		minFetchInterval: cfg.Provider.MinFetchInterval.Std(),
+		staleTTL:         cfg.Provider.StaleTTL.Std(),
+		rateLimitBackoff: cfg.Provider.RateLimitBackoff.Std(),
+		defaultLimit:     cfg.Provider.DefaultLimit,
 	}
 }
 
@@ -148,13 +157,13 @@ func (p *CoinGeckoProvider) FetchPrices(ctx context.Context, symbols []string) (
 		return nil, err
 	}
 	if p.apiKey != "" {
-		req.Header.Set("x-cg-demo-api-key", p.apiKey)
+		req.Header.Set(p.apiKeyHeader, p.apiKey)
 	}
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
 		log.Printf("price provider: CoinGecko request failed (%v), using mock-fallback", err)
-		p.extendBackoff(time.Now().UTC().Add(2 * p.minFetchInterval))
+		p.extendBackoff(time.Now().UTC().Add(networkBackoffMultiplier * p.minFetchInterval))
 		if cached := p.readFromCache(metas, time.Now().UTC()); len(cached) > 0 {
 			return cached, nil
 		}
@@ -165,7 +174,7 @@ func (p *CoinGeckoProvider) FetchPrices(ctx context.Context, symbols []string) (
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		log.Printf("price provider: CoinGecko returned status %d, using mock-fallback", resp.StatusCode)
 		if resp.StatusCode == http.StatusTooManyRequests {
-			p.extendBackoff(time.Now().UTC().Add(20 * time.Second))
+			p.extendBackoff(time.Now().UTC().Add(p.rateLimitBackoff))
 		}
 		if cached := p.readFromCache(metas, time.Now().UTC()); len(cached) > 0 {
 			return cached, nil
@@ -185,22 +194,7 @@ func (p *CoinGeckoProvider) FetchPrices(ctx context.Context, symbols []string) (
 	now = time.Now().UTC()
 	quotes := make([]PriceQuote, 0, len(payload))
 	for _, item := range payload {
-		meta := TokenMeta{
-			Symbol: strings.ToUpper(item.Symbol),
-			Name:   item.Name,
-			ID:     item.ID,
-		}
-		quotes = append(quotes, PriceQuote{
-			Meta:         meta,
-			PriceUSD:     item.CurrentPrice,
-			UpdatedAt:    now,
-			Source:       "coingecko",
-			Change1hPct:  item.PriceChangePercentage1hInCurrency,
-			Change24hPct: item.PriceChangePercentage24hInCurrency,
-			Change7dPct:  item.PriceChangePercentage7dInCurrency,
-			Volume24hUSD: item.TotalVolume,
-			MarketCapUSD: item.MarketCap,
-		})
+		quotes = append(quotes, toPriceQuote(item, now))
 	}
 
 	if len(quotes) == 0 {
@@ -213,16 +207,6 @@ func (p *CoinGeckoProvider) FetchPrices(ctx context.Context, symbols []string) (
 	p.updateCache(quotes)
 	log.Printf("price provider: CoinGecko success for %d symbols", len(quotes))
 	return quotes, nil
-}
-
-func (p *CoinGeckoProvider) buildMarketsEndpoint(ids []string) string {
-	base := "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&price_change_percentage=1h,24h,7d&sparkline=false"
-
-	if len(ids) == 0 {
-		return fmt.Sprintf("%s&order=market_cap_desc&per_page=%d&page=1", base, p.defaultLimit)
-	}
-
-	return fmt.Sprintf("%s&ids=%s&order=market_cap_desc&per_page=%d&page=1", base, strings.Join(ids, ","), len(ids))
 }
 
 func (p *CoinGeckoProvider) reserveFetchWindow(now time.Time) bool {
@@ -266,61 +250,8 @@ func (p *CoinGeckoProvider) readFromCache(metas []TokenMeta, now time.Time) []Pr
 		if now.Sub(quote.UpdatedAt) > p.staleTTL {
 			continue
 		}
-		quote.Source = "coingecko-cache"
+		quote.Source = SourceCoinGeckoCache
 		quotes = append(quotes, quote)
-	}
-	return quotes
-}
-
-func durationFromEnv(name string, fallback time.Duration) time.Duration {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return fallback
-	}
-	seconds, err := strconv.Atoi(raw)
-	if err != nil || seconds <= 0 {
-		return fallback
-	}
-	return time.Duration(seconds) * time.Second
-}
-
-func intFromEnv(name string, fallback int) int {
-	raw := strings.TrimSpace(os.Getenv(name))
-	if raw == "" {
-		return fallback
-	}
-	value, err := strconv.Atoi(raw)
-	if err != nil || value <= 0 {
-		return fallback
-	}
-	if value > 250 {
-		return 250
-	}
-	return value
-}
-
-type coinGeckoMarket struct {
-	ID                                 string  `json:"id"`
-	Symbol                             string  `json:"symbol"`
-	Name                               string  `json:"name"`
-	CurrentPrice                       float64 `json:"current_price"`
-	MarketCap                          float64 `json:"market_cap"`
-	TotalVolume                        float64 `json:"total_volume"`
-	PriceChangePercentage1hInCurrency  float64 `json:"price_change_percentage_1h_in_currency"`
-	PriceChangePercentage24hInCurrency float64 `json:"price_change_percentage_24h_in_currency"`
-	PriceChangePercentage7dInCurrency  float64 `json:"price_change_percentage_7d_in_currency"`
-}
-
-func (p *CoinGeckoProvider) mockFallback(metas []TokenMeta) []PriceQuote {
-	now := time.Now().UTC()
-	quotes := make([]PriceQuote, 0, len(metas))
-	for idx, meta := range metas {
-		quotes = append(quotes, PriceQuote{
-			Meta:      meta,
-			PriceUSD:  50 + float64(idx+1)*111.11,
-			UpdatedAt: now,
-			Source:    "mock-fallback",
-		})
 	}
 	return quotes
 }

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 	cryptov1 "grpcweb-demo/gen/crypto/v1"
+	"grpcweb-demo/internal/config"
 	"grpcweb-demo/internal/provider"
 	"grpcweb-demo/internal/service"
 )
@@ -20,14 +21,19 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("failed to load config: %v", err)
+	}
+
 	lis, err := net.Listen("tcp", ":50051")
 	if err != nil {
 		log.Fatalf("failed to listen: %v", err)
 	}
 
 	grpcServer := grpc.NewServer()
-	priceProvider := provider.NewCoinGeckoProvider()
-	marketService := service.NewCryptoMarketService(priceProvider)
+	priceProvider := provider.NewCoinGeckoProvider(cfg)
+	marketService := service.NewCryptoMarketService(priceProvider, cfg.Stream)
 
 	cryptov1.RegisterCryptoMarketServiceServer(grpcServer, marketService)
 	reflection.Register(grpcServer)

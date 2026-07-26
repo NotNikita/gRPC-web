@@ -1,0 +1,25 @@
+coingecko:
+  base_url: "https://api.coingecko.com/api/v3/coins/markets"
+  api_key_header: "x-cg-demo-api-key"
+  request_timeout: 5s
+  vs_currency: "usd"
+
+provider:
+  min_fetch_interval: 5s
+  stale_ttl: 2m
+  default_limit: 100
+  max_limit: 250
+  rate_limit_backoff: 20s
+
+stream:
+  default_interval: 1500ms
+  min_interval: 500ms
+  default_symbols: [BTC, ETH, SOL, ADA]
+
+tokens:
+  - { symbol: BTC,  name: Bitcoin,  id: bitcoin }
+  - { symbol: ETH,  name: Ethereum, id: ethereum }
+  - { symbol: SOL,  name: Solana,   id: solana }
+  - { symbol: ADA,  name: Cardano,  id: cardano }
+  - { symbol: XRP,  name: XRP,      id: ripple }
+  - { symbol: DOGE, name: Dogecoin, id: dogecoin }
